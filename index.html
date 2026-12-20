@@ -477,7 +477,7 @@ function gone(c){
 }
 const send=m=>isHost?act(me,m):(tx&&tx(m));
 function act(s,m){
- if(m.a==='chat'){const o={a:'chat',seat:s,name:S.p[s].name,text:String(m.text).slice(0,200)};conns.forEach(c=>c.send(o));chat(o);return}
+ if(m.a==='chat'){const o={a:'chat',seat:s,name:S.p[s].name,text:String(m.text).slice(0,200),o:m.o?String(m.o).slice(0,200):''};conns.forEach(c=>c.send(o));chat(o);return}
  if(m.a==='dice'){if(DICE[m.dk]&&S.p[s]&&!S.p[s].bot){S.p[s].dk=m.dk;sync()}return}
  if(m.a==='sfx'){const x=BOARD.find(x=>x.id===m.k);if(!x)return;const o={a:'chat',seat:s,name:S.p[s].name,text:'',sfx:x.id};conns.forEach(c=>c.send(o));chat(o);return}
  if(!S.on||s!==S.turn)return;
@@ -1122,5 +1122,82 @@ $('ebtn').onclick=e=>{e.stopPropagation();$('epanel').hidden=!$('epanel').hidden
 addEventListener('click',e=>{if(!$('epanel').contains(e.target))$('epanel').hidden=true});
 const say=()=>{const v=$('txt').value.trim();if(v){send({a:'chat',text:v});$('txt').value=''}};
 $('send').onclick=say;$('txt').onkeydown=e=>{if(e.key==='Enter')say()};
-</script><footer id="legal">© 2026 Neo · Neo's Royal Game of Ur · All rights reserved. Copying, redistributing or reselling this game or its code without written permission is not allowed.</footer>
+</script><style>
+#say{align-items:stretch}
+#trrow{display:flex;gap:8px;justify-content:space-between;font-size:12px;color:#ffffffb8}
+#trrow label{display:flex;align-items:center;gap:4px;flex:1;min-width:0;white-space:nowrap}
+#trrow select{flex:1;min-width:0;font:600 12px Fredoka,"Trebuchet MS",sans-serif;background:#0b0824cc;color:#fff;border:1px solid #ff4fa0aa;border-radius:12px;padding:3px 4px;box-shadow:0 0 8px -3px #ff4fa0;cursor:pointer}
+#trrow select.on{border-color:#3dff9a;box-shadow:0 0 10px -2px #3dff9a;color:#b8ffd9}
+#trrow option{background:#140c30;color:#fff}
+#log .trb{display:inline-block;margin-left:6px;padding:0 5px;font-size:12px;line-height:18px;border-radius:6px;background:#ffffff14;border:1px solid #ffffff30;cursor:pointer;vertical-align:middle;user-select:none;filter:grayscale(.3)}
+#log .trb:hover{background:#ffffff2e;filter:none}
+#log .trb.busy{animation:trspin 1s linear infinite}@keyframes trspin{to{transform:rotate(360deg)}}
+#log .trl{display:block;margin:1px 0 3px 14px;padding-left:7px;border-left:2px solid #3dff9a88;font-size:.86em;color:#c9f5ff;opacity:.9}
+#log .trl.org{border-left-color:#ffffff44;color:#ffffffb0;font-style:italic}
+#log .trl.err{border-left-color:#ff5468;color:#ffb3bd}
+</style>
+<script>
+// ---- chat translation: 🔁 on a message = translate it into English; 🌐 next to the box = translate what you send ----
+(()=>{
+ const LANGS=[['','🌐 Off'],['en','EN · English'],['es','ES · Español'],['fr','FR · Français'],['de','DE · Deutsch'],['it','IT · Italiano'],['pt','PT · Português'],['pl','PL · Polski'],['sr','SR · Српски'],['hr','HR · Hrvatski'],['bs','BS · Bosanski'],['mk','MK · Македонски'],['sl','SL · Slovenščina'],['bg','BG · Български'],['ro','RO · Română'],['hu','HU · Magyar'],['cs','CS · Čeština'],['sk','SK · Slovenčina'],['el','EL · Ελληνικά'],['tr','TR · Türkçe'],['ru','RU · Русский'],['uk','UK · Українська'],['nl','NL · Nederlands'],['sv','SV · Svenska'],['ar','AR · العربية'],['hi','HI · हिन्दी'],['zh-CN','ZH · 中文'],['ja','JA · 日本語'],['ko','KO · 한국어'],['vi','VI · Tiếng Việt'],['id','ID · Indonesia'],['tl','TL · Filipino']];
+ const cache={};
+ async function tr(text,tl){
+  const k=tl+'|'+text;if(cache[k])return cache[k];
+  // no filtering here: swear words and insults are passed through as-is. If a service masks words with *** we try the other one.
+  const masked=t=>/[\p{L}]\*+|\*{2,}/u.test(t)&&!/\*/.test(text);
+  let g=null,mm=null;
+  try{const r=await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl='+encodeURIComponent(tl)+'&dt=t&q='+encodeURIComponent(text));const j=await r.json();const t=(j[0]||[]).map(x=>x[0]).join('');if(t)g={t,src:j[2]||''}}catch(e){}
+  if(g&&!masked(g.t))return cache[k]=g;
+  try{const r=await fetch('https://api.mymemory.translated.net/get?langpair=autodetect|'+encodeURIComponent(tl.split('-')[0])+'&q='+encodeURIComponent(text));const j=await r.json();const t=j&&j.responseStatus==200&&j.responseData&&j.responseData.translatedText;if(t)mm={t,src:g?g.src:''}}catch(e){}
+  if(mm&&!masked(mm.t))return cache[k]=mm;
+  return g||mm||null;
+ }
+ const line=(cls,txt)=>{const s=document.createElement('span');s.className='trl '+cls;s.textContent=txt;return s};
+ const textOK=t=>typeof t==='string'&&t.trim()&&!(typeof isEmo==='function'&&isEmo(t))&&/\p{L}/u.test(t);
+ function decorate(d,m){
+  if(!d||m.sfx||!textOK(m.text))return;
+  const b=document.createElement('span');b.className='trb';b.textContent='🔁';b.title='Translate';b.setAttribute('role','button');
+  let shown=null;
+  b.onclick=async()=>{
+   if(shown){shown.remove();shown=null;return}
+   b.classList.add('busy');const tl=($('trme')&&$('trme').value)||'en',r=await tr(m.text,tl),tag=tl.split('-')[0].toUpperCase()+' · ';b.classList.remove('busy');
+   shown=r?(r.src===tl.split('-')[0]||r.t.trim().toLowerCase()===m.text.trim().toLowerCase()?line('',tag+'already in your language'):line('',tag+r.t)):line('err','Translation unavailable right now');
+   const after=d.querySelector('.trl.org');(after||b).after(shown);
+   const log=$('log');if(log.scrollHeight-log.scrollTop-log.clientHeight<80)log.scrollTop=1e9;
+  };
+  d.append(b);if(m.o&&m.o!==m.text)d.append(line('org','✍ '+m.o));
+  $('log').scrollTop=1e9;
+ }
+ const base=chat;
+ chat=function(m){base(m);decorate($('log').lastElementChild,m)};
+ // row above the message box: 🔁 read in (my language) + 🌐 send in
+ const nm=v=>(LANGS.find(x=>x[0]===v)||['',v])[1].split(' · ')[1]||v;
+ const mkSel=(id,first,title)=>{const e=document.createElement('select');e.id=id;e.title=title;e.setAttribute('aria-label',title);LANGS.forEach(([v,t])=>e.add(new Option(v?nm(v):first,v)));return e};
+ const auto=(()=>{const l=(navigator.languages||[navigator.language||'en']).map(x=>String(x));for(const x of l){const c=x.toLowerCase();if(c.startsWith('zh'))return'zh-CN';const b=c.split('-')[0];if(LANGS.some(y=>y[0]===b))return b}return'en'})();
+ const me2=mkSel('trme','',"Translate other players' messages into");me2.options[0].remove();
+ try{me2.value=localStorage.trme||auto}catch(e){me2.value=auto}if(!me2.value)me2.value='en';
+ me2.onchange=()=>{try{localStorage.trme=me2.value}catch(e){}};
+ const sel=mkSel('trto','Off','Translate my messages before sending');
+ try{sel.value=localStorage.trto||''}catch(e){}
+ const mark=()=>sel.classList.toggle('on',!!sel.value);
+ sel.onchange=()=>{try{localStorage.trto=sel.value}catch(e){}mark()};mark();
+ const row=document.createElement('div');row.id='trrow';
+ const L=(t,e)=>{const l=document.createElement('label');l.append(t,e);return l};
+ row.append(L('🔁 Read in',me2),L('🌐 Send in',sel));
+ $('say').before(row);
+ let busy=false;
+ async function say2(){
+  const v=$('txt').value.trim();if(!v||busy)return;
+  const tl=sel.value;
+  if(!tl||!textOK(v)){send({a:'chat',text:v});$('txt').value='';return}
+  busy=true;$('send').disabled=true;
+  const r=await tr(v,tl);
+  busy=false;$('send').disabled=false;
+  if(r&&r.t.trim()&&r.t.trim()!==v)send({a:'chat',text:r.t.slice(0,200),o:v});else send({a:'chat',text:v});
+  $('txt').value='';$('txt').focus();
+ }
+ $('send').onclick=say2;$('txt').onkeydown=e=>{if(e.key==='Enter')say2()};
+})();
+</script>
+<footer id="legal">© 2026 Neo · Neo's Royal Game of Ur · All rights reserved. Copying, redistributing or reselling this game or its code without written permission is not allowed.</footer>
 </body></html>
